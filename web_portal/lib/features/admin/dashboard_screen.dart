@@ -66,6 +66,10 @@ class BarangayStats {
   final Color riskColor;
   final List<String> allCropsPlanted;
   final int maxCropFarmers;
+  final double saturationScore;
+  final String saturationLevel;
+  final Color saturationColor;
+  final String description;
 
   BarangayStats({
     required this.name,
@@ -75,6 +79,10 @@ class BarangayStats {
     required this.riskColor,
     required this.allCropsPlanted,
     required this.maxCropFarmers,
+    required this.saturationScore,
+    required this.saturationLevel,
+    required this.saturationColor,
+    required this.description,
   });
 }
 
@@ -307,6 +315,15 @@ final dashboardStatsProvider = FutureProvider.autoDispose<DashboardStats>((ref) 
     "Tagpu-an", "Talento", "Teniente Benito", "Victoria"
   ];
 
+  // Find max declared area across all barangays to compute relative saturation
+  double maxBarangayArea = 0.0;
+  for (final brgy in allBarangays) {
+    final a = brgyArea[brgy] ?? 0.0;
+    if (a > maxBarangayArea) {
+      maxBarangayArea = a;
+    }
+  }
+
   final List<BarangayStats> barangayStats = [];
   for (final brgy in allBarangays) {
     String topCrop = 'None';
@@ -321,22 +338,61 @@ final dashboardStatsProvider = FutureProvider.autoDispose<DashboardStats>((ref) 
     }
     
     double area = brgyArea[brgy] ?? 0.0;
-    
-    // Calculate dummy risk color based on area
-    Color rColor = AppColors.background.withOpacity(0.5); // Default for 0
-    if (area > 0) rColor = AppColors.accent; // Green
-    if (area > 100) rColor = AppColors.warning; // Yellow
-    if (area > 500) rColor = const Color(0xFFF97316); // Orange
-    if (area > 1000) rColor = AppColors.danger; // Red
+    int farmersCount = brgyFarmers[brgy]?.length ?? 0;
+    List<String> cropsList = brgyCropsCount[brgy]?.keys.toList() ?? [];
+
+    // Calculate saturation score (0.0 to 100.0%)
+    double saturationPercent = 0.0;
+    if (area > 0) {
+      if (maxBarangayArea > 0) {
+        saturationPercent = ((area / maxBarangayArea) * 100.0).clamp(1.0, 100.0);
+      } else {
+        saturationPercent = 20.0;
+      }
+    }
+
+    // Determine saturation level, color (higher saturation = darker green), and description
+    String satLevel;
+    Color satColor;
+    String descriptionText;
+
+    if (area <= 0 || farmersCount == 0) {
+      satLevel = 'No Activity';
+      satColor = const Color(0xFFEEEEEE); // Neutral gray
+      descriptionText = 'No active crop declarations currently recorded for Barangay $brgy. Planting saturation is 0%.';
+    } else if (saturationPercent <= 25.0) {
+      satLevel = 'Low';
+      satColor = const Color(0xFFC8E6C9); // Light green
+      descriptionText = 'Barangay $brgy has $farmersCount farmer(s) cultivating ${area.toStringAsFixed(1)} ha. Minimal saturation with ample capacity for agricultural growth.';
+    } else if (saturationPercent <= 50.0) {
+      satLevel = 'Moderate';
+      satColor = const Color(0xFF81C784); // Medium-light green
+      descriptionText = 'Barangay $brgy has $farmersCount farmer(s) cultivating ${area.toStringAsFixed(1)} ha across ${cropsList.length} crop type(s). Moderate saturation with balanced agricultural output.';
+    } else if (saturationPercent <= 75.0) {
+      satLevel = 'High';
+      satColor = const Color(0xFF388E3C); // Dark green
+      descriptionText = 'Barangay $brgy has $farmersCount farmer(s) cultivating ${area.toStringAsFixed(1)} ha. High saturation with substantial crop density (${topCrop != 'None' ? 'predominantly $topCrop' : 'multiple crops'}).';
+    } else {
+      satLevel = 'Very High';
+      satColor = const Color(0xFF1B5E20); // Deep dark forest green
+      descriptionText = 'Barangay $brgy has $farmersCount farmer(s) cultivating ${area.toStringAsFixed(1)} ha. Peak planting saturation with elevated volume; monitor closely for oversupply risk.';
+    }
+
+    // Risk color aligns with saturation color
+    Color rColor = satColor;
 
     barangayStats.add(BarangayStats(
       name: brgy,
-      farmers: brgyFarmers[brgy]?.length ?? 0,
+      farmers: farmersCount,
       totalArea: area,
       topCrop: topCrop,
       riskColor: rColor,
-      allCropsPlanted: brgyCropsCount[brgy]?.keys.toList() ?? [],
+      allCropsPlanted: cropsList,
       maxCropFarmers: maxCount,
+      saturationScore: saturationPercent,
+      saturationLevel: satLevel,
+      saturationColor: satColor,
+      description: descriptionText,
     ));
   }
   barangayStats.sort((a, b) => b.totalArea.compareTo(a.totalArea));
@@ -773,8 +829,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 children: [
                   Expanded(
                     child: Container(
-                      height: 500,
-                      padding: const EdgeInsets.all(32),
+                      height: 560,
+                      padding: const EdgeInsets.all(28),
                       decoration: BoxDecoration(
                         color: AppColors.card,
                         borderRadius: BorderRadius.circular(24),
@@ -783,71 +839,179 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text('Barangay Heatmap', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, letterSpacing: -0.5)),
-                          const Text('Total declared area distribution across barangays', style: TextStyle(color: AppColors.secondaryText, fontSize: 14)),
-                          const SizedBox(height: 24),
+                          const Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Barangay Heatmap',
+                                style: TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.bold,
+                                  letterSpacing: -0.5,
+                                ),
+                              ),
+                              SizedBox(height: 4),
+                              Text(
+                                'Planting saturation distribution across Tubungan barangays (darker green indicates higher saturation)',
+                                style: TextStyle(
+                                  color: AppColors.secondaryText,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 16),
                           Expanded(
                             child: SfMaps(
                               layers: [
                                 MapShapeLayer(
-                                  source: const MapShapeSource.asset(
-                                    'assets/Tubungan.geojson',
-                                    shapeDataField: 'ADM3_EN', 
+                                  source: MapShapeSource.asset(
+                                    'assets/TubunganBarangaysFiltered.geojson',
+                                    shapeDataField: 'adm4_en',
+                                    dataCount: stats.barangayStats.length,
+                                    primaryValueMapper: (int index) => stats.barangayStats[index].name,
+                                    shapeColorValueMapper: (int index) => stats.barangayStats[index].saturationScore,
+                                    shapeColorMappers: const [
+                                      MapColorMapper(
+                                        from: -1.0,
+                                        to: 0.0,
+                                        color: Color(0xFFEEEEEE),
+                                        text: '0% (No Activity)',
+                                      ),
+                                      MapColorMapper(
+                                        from: 0.01,
+                                        to: 25.0,
+                                        color: Color(0xFFC8E6C9),
+                                        text: '1% - 25% (Low)',
+                                      ),
+                                      MapColorMapper(
+                                        from: 25.01,
+                                        to: 50.0,
+                                        color: Color(0xFF81C784),
+                                        text: '26% - 50% (Moderate)',
+                                      ),
+                                      MapColorMapper(
+                                        from: 50.01,
+                                        to: 75.0,
+                                        color: Color(0xFF388E3C),
+                                        text: '51% - 75% (High)',
+                                      ),
+                                      MapColorMapper(
+                                        from: 75.01,
+                                        to: 1000.0,
+                                        color: Color(0xFF1B5E20),
+                                        text: '76% - 100% (Very High)',
+                                      ),
+                                    ],
                                   ),
-                                  color: AppColors.background, 
-                                  strokeColor: AppColors.border, 
-                                  strokeWidth: 2.0,
+                                  color: const Color(0xFFEEEEEE),
+                                  strokeColor: Colors.white,
+                                  strokeWidth: 1.0,
                                   zoomPanBehavior: _zoomPanBehavior,
-                                  sublayers: [
-                                    MapShapeSublayer(
-                                      source: MapShapeSource.asset(
-                                        'assets/TubunganBarangaysFiltered.geojson',
-                                        shapeDataField: 'adm4_en', // Changed from Brgy_Name to adm4_en
-                                        dataCount: stats.barangayStats.length,
-                                        primaryValueMapper: (int index) => stats.barangayStats[index].name,
-                                        shapeColorValueMapper: (int index) => stats.barangayStats[index].maxCropFarmers,
-                                        shapeColorMappers: [
-                                          const MapColorMapper(from: -1, to: 0, color: Color(0xFFEEEEEE)), // Gray for no value
-                                          const MapColorMapper(from: 1, to: 2, color: Color(0xFFC8E6C9)), // Light green
-                                          const MapColorMapper(from: 3, to: 5, color: Color(0xFF81C784)),
-                                          const MapColorMapper(from: 6, to: 10, color: Color(0xFF4CAF50)),
-                                          const MapColorMapper(from: 11, to: 20, color: Color(0xFF388E3C)),
-                                          const MapColorMapper(from: 21, to: 1000, color: Color(0xFF1B5E20)), // Dark green
-                                        ],
-                                      ),
-                                      color: AppColors.background.withValues(alpha: 0.5), // Transparent for no-data
-                                      strokeColor: Colors.grey.withValues(alpha: 0.5), // Inner barangay borders
-                                      strokeWidth: 1.0,
-                                      showDataLabels: false,
-                                      dataLabelSettings: const MapDataLabelSettings(
-                                        textStyle: TextStyle(color: Colors.black87, fontSize: 10, fontWeight: FontWeight.bold),
-                                      ),
-                                      shapeTooltipBuilder: (BuildContext context, int index) {
-                                        final brgy = stats.barangayStats[index];
-                                        return Padding(
-                                          padding: const EdgeInsets.all(12.0),
-                                          child: Column(
-                                            mainAxisSize: MainAxisSize.min,
-                                            crossAxisAlignment: CrossAxisAlignment.start,
-                                            children: [
-                                              Text(brgy.name, style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.text, fontSize: 14)),
+                                  shapeTooltipBuilder: (BuildContext context, int index) {
+                                    final brgy = stats.barangayStats[index];
+                                    return Padding(
+                                      padding: const EdgeInsets.all(12.0),
+                                      child: ConstrainedBox(
+                                        constraints: const BoxConstraints(maxWidth: 280),
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                              children: [
+                                                Expanded(
+                                                  child: Text(
+                                                    brgy.name,
+                                                    style: const TextStyle(
+                                                      fontWeight: FontWeight.bold,
+                                                      color: AppColors.text,
+                                                      fontSize: 15,
+                                                    ),
+                                                  ),
+                                                ),
+                                                Container(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                                  decoration: BoxDecoration(
+                                                    color: brgy.saturationColor.withValues(alpha: 0.2),
+                                                    borderRadius: BorderRadius.circular(6),
+                                                    border: Border.all(
+                                                      color: brgy.saturationLevel == 'No Activity'
+                                                          ? AppColors.border
+                                                          : brgy.saturationColor,
+                                                    ),
+                                                  ),
+                                                  child: Text(
+                                                    '${brgy.saturationLevel} (${brgy.saturationScore.toStringAsFixed(0)}%)',
+                                                    style: TextStyle(
+                                                      fontSize: 10,
+                                                      fontWeight: FontWeight.bold,
+                                                      color: brgy.saturationLevel == 'No Activity'
+                                                          ? AppColors.secondaryText
+                                                          : (brgy.saturationColor == const Color(0xFFC8E6C9)
+                                                              ? const Color(0xFF2E7D32)
+                                                              : brgy.saturationColor),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            const SizedBox(height: 8),
+                                            Text(
+                                              brgy.description,
+                                              style: const TextStyle(
+                                                fontSize: 12,
+                                                color: AppColors.secondaryText,
+                                                height: 1.35,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 8),
+                                            const Divider(height: 1, color: AppColors.border),
+                                            const SizedBox(height: 8),
+                                            Row(
+                                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                              children: [
+                                                Text(
+                                                  'Total Area: ${brgy.totalArea.toStringAsFixed(1)} ha',
+                                                  style: const TextStyle(
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: AppColors.text,
+                                                  ),
+                                                ),
+                                                Text(
+                                                  'Farmers: ${brgy.farmers}',
+                                                  style: const TextStyle(
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: AppColors.text,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            if (brgy.topCrop != 'None') ...[
                                               const SizedBox(height: 4),
-                                              Text('Total Area: ${brgy.totalArea.toStringAsFixed(1)} ha', style: const TextStyle(color: AppColors.secondaryText, fontSize: 12)),
-                                              Text('Farmers: ${brgy.farmers}', style: const TextStyle(color: AppColors.secondaryText, fontSize: 12)),
-                                              if (brgy.topCrop != 'None')
-                                                Text('Oversupply Crop: ${brgy.topCrop}', style: const TextStyle(color: AppColors.warning, fontSize: 12, fontWeight: FontWeight.bold)),
+                                              Text(
+                                                'Top Crop: ${brgy.topCrop} (${brgy.maxCropFarmers} declarations)',
+                                                style: const TextStyle(
+                                                  fontSize: 11,
+                                                  color: AppColors.primary,
+                                                  fontWeight: FontWeight.bold,
+                                                ),
+                                              ),
                                             ],
-                                          ),
-                                        );
-                                      },
-                                    ),
-                                  ],
-                                  legend: const MapLegend(MapElement.shape),
+                                          ],
+                                        ),
+                                      ),
+                                    );
+                                  },
                                   tooltipSettings: const MapTooltipSettings(
                                     color: AppColors.card,
                                     strokeColor: AppColors.border,
                                     strokeWidth: 1,
                                   ),
+                                  legend: const MapLegend(MapElement.shape),
                                 ),
                               ],
                             ),
@@ -932,27 +1096,71 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                                       child: Text('No barangay data available.', textAlign: TextAlign.center, style: TextStyle(color: AppColors.secondaryText)),
                                     ))
                                   else
-                                    Row(
-                                      key: ValueKey(currentBarangay.name),
+                                    Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
-                                            children: [
-                                              _buildBrgyDetail('Farmers', '${currentBarangay.farmers}', Icons.people_outline),
-                                              _buildBrgyDetail('Total Area', '${currentBarangay.totalArea.toStringAsFixed(1)} ha', Icons.location_on_outlined),
-                                              _buildBrgyDetail('Yield Trend', 'Increasing', Icons.trending_up),
-                                            ],
-                                          ),
+                                        Row(
+                                          key: ValueKey(currentBarangay.name),
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment: CrossAxisAlignment.start,
+                                                children: [
+                                                  _buildBrgyDetail('Farmers', '${currentBarangay.farmers}', Icons.people_outline),
+                                                  _buildBrgyDetail('Total Area', '${currentBarangay.totalArea.toStringAsFixed(1)} ha', Icons.location_on_outlined),
+                                                  _buildBrgyDetail('Saturation Level', '${currentBarangay.saturationLevel} (${currentBarangay.saturationScore.toStringAsFixed(0)}%)', Icons.layers_outlined),
+                                                ],
+                                              ),
+                                            ),
+                                            const SizedBox(width: 24),
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment: CrossAxisAlignment.start,
+                                                children: [
+                                                  _buildBrgyDetail('Top Crop', currentBarangay.topCrop, Icons.eco_outlined),
+                                                  _buildBrgyDetail('All Crops Planted', currentBarangay.allCropsPlanted.isEmpty ? 'None' : currentBarangay.allCropsPlanted.join(', '), Icons.list_alt_outlined),
+                                                  _buildBrgyDetail('Yield Trend', 'Increasing', Icons.trending_up),
+                                                ],
+                                              ),
+                                            ),
+                                          ],
                                         ),
-                                        const SizedBox(width: 24),
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                        const SizedBox(height: 12),
+                                        Container(
+                                          padding: const EdgeInsets.all(12),
+                                          decoration: BoxDecoration(
+                                            color: currentBarangay.saturationColor.withValues(alpha: 0.12),
+                                            borderRadius: BorderRadius.circular(12),
+                                            border: Border.all(
+                                              color: currentBarangay.saturationLevel == 'No Activity'
+                                                  ? AppColors.border
+                                                  : currentBarangay.saturationColor.withValues(alpha: 0.4),
+                                            ),
+                                          ),
+                                          child: Row(
                                             children: [
-                                              _buildBrgyDetail('Top Crop', currentBarangay.topCrop, Icons.eco_outlined),
-                                              _buildBrgyDetail('All Crops Planted', currentBarangay.allCropsPlanted.isEmpty ? 'None' : currentBarangay.allCropsPlanted.join(', '), Icons.list_alt_outlined),
+                                              Icon(
+                                                Icons.info_outline,
+                                                size: 16,
+                                                color: currentBarangay.saturationLevel == 'No Activity'
+                                                    ? AppColors.secondaryText
+                                                    : (currentBarangay.saturationColor == const Color(0xFFC8E6C9)
+                                                        ? const Color(0xFF2E7D32)
+                                                        : currentBarangay.saturationColor),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: Text(
+                                                  currentBarangay.description,
+                                                  style: TextStyle(
+                                                    fontSize: 12,
+                                                    color: currentBarangay.saturationLevel == 'No Activity'
+                                                        ? AppColors.secondaryText
+                                                        : AppColors.text,
+                                                  ),
+                                                ),
+                                              ),
                                             ],
                                           ),
                                         ),
