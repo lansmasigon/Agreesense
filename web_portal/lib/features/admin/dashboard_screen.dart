@@ -362,19 +362,19 @@ final dashboardStatsProvider = FutureProvider.autoDispose<DashboardStats>((ref) 
       descriptionText = 'No active crop declarations currently recorded for Barangay $brgy. Planting saturation is 0%.';
     } else if (saturationPercent <= 25.0) {
       satLevel = 'Low';
-      satColor = const Color(0xFFC8E6C9); // Light green
+      satColor = const Color(0xFF66BB6A); // Green - low saturation
       descriptionText = 'Barangay $brgy has $farmersCount farmer(s) cultivating ${area.toStringAsFixed(1)} ha. Minimal saturation with ample capacity for agricultural growth.';
     } else if (saturationPercent <= 50.0) {
       satLevel = 'Moderate';
-      satColor = const Color(0xFF81C784); // Medium-light green
+      satColor = const Color(0xFFFFEB3B); // Yellow - moderate saturation
       descriptionText = 'Barangay $brgy has $farmersCount farmer(s) cultivating ${area.toStringAsFixed(1)} ha across ${cropsList.length} crop type(s). Moderate saturation with balanced agricultural output.';
     } else if (saturationPercent <= 75.0) {
       satLevel = 'High';
-      satColor = const Color(0xFF388E3C); // Dark green
+      satColor = const Color(0xFFFFA000); // Orange - high saturation
       descriptionText = 'Barangay $brgy has $farmersCount farmer(s) cultivating ${area.toStringAsFixed(1)} ha. High saturation with substantial crop density (${topCrop != 'None' ? 'predominantly $topCrop' : 'multiple crops'}).';
     } else {
       satLevel = 'Very High';
-      satColor = const Color(0xFF1B5E20); // Deep dark forest green
+      satColor = const Color(0xFFE53935); // Red - very high saturation
       descriptionText = 'Barangay $brgy has $farmersCount farmer(s) cultivating ${area.toStringAsFixed(1)} ha. Peak planting saturation with elevated volume; monitor closely for oversupply risk.';
     }
 
@@ -852,7 +852,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                               ),
                               SizedBox(height: 4),
                               Text(
-                                'Planting saturation distribution across Tubungan barangays (darker green indicates higher saturation)',
+                                'Planting saturation distribution across Tubungan barangays (green to red indicates increasing saturation)',
                                 style: TextStyle(
                                   color: AppColors.secondaryText,
                                   fontSize: 13,
@@ -881,25 +881,25 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                                       MapColorMapper(
                                         from: 0.01,
                                         to: 25.0,
-                                        color: Color(0xFFC8E6C9),
+                                        color: Color(0xFF66BB6A),
                                         text: '1% - 25% (Low)',
                                       ),
                                       MapColorMapper(
                                         from: 25.01,
                                         to: 50.0,
-                                        color: Color(0xFF81C784),
+                                        color: Color(0xFFFFEB3B),
                                         text: '26% - 50% (Moderate)',
                                       ),
                                       MapColorMapper(
                                         from: 50.01,
                                         to: 75.0,
-                                        color: Color(0xFF388E3C),
+                                        color: Color(0xFFFFA000),
                                         text: '51% - 75% (High)',
                                       ),
                                       MapColorMapper(
                                         from: 75.01,
                                         to: 1000.0,
-                                        color: Color(0xFF1B5E20),
+                                        color: Color(0xFFE53935),
                                         text: '76% - 100% (Very High)',
                                       ),
                                     ],
