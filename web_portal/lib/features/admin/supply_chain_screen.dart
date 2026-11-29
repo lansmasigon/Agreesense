@@ -14,6 +14,7 @@ class SupplyChainData {
   final List<Map<String, dynamic>> v4Data; // Channel Mix Monthly
   final Map<String, double> totalByChannel; // Total volume by channel
   final List<Map<String, dynamic>> channelCropMix; // Stacked Bar Chart data
+  final List<Map<String, dynamic>> bagsakans; // Bagsakan demand vs supply
 
   SupplyChainData({
     required this.marketChannels,
@@ -24,6 +25,7 @@ class SupplyChainData {
     required this.v4Data,
     required this.totalByChannel,
     required this.channelCropMix,
+    required this.bagsakans,
   });
 }
 
@@ -32,6 +34,7 @@ final supplyChainProvider = FutureProvider.autoDispose<SupplyChainData>((ref) as
 
   final mcRes = await supabase.from('market_channels').select();
   final coopRes = await supabase.from('cooperatives').select();
+  final bagsakansRes = await supabase.from('bagsakans').select().order('name');
   
   final activitiesRes = await supabase.from('crop_declarations')
       .select('status, created_at, crop_id, profiles(first_name, last_name, id)')
@@ -42,11 +45,11 @@ final supplyChainProvider = FutureProvider.autoDispose<SupplyChainData>((ref) as
   // In production, these should query v_harvest_disposition and v_leakage_by_barangay
   
   final declarationsRes = await supabase.from('crop_declarations')
-      .select('id, crop_id, barangay, area_ha, expected_harvest_date, expected_yield_kg, status')
+      .select('id, farmer_id, crop_id, barangay, area_ha, expected_harvest_date, expected_yield_kg, status, bagsakan_id, recorded_by')
       .neq('status', 'cancelled');
       
   final reportsRes = await supabase.from('production_reports')
-      .select('declaration_id, actual_yield_kg, loss_kg, sold_to_channel, actual_price_per_kg, harvested_on');
+      .select('declaration_id, farmer_id, actual_yield_kg, loss_kg, sold_to_channel, buyer_name, bagsakan_id, recorded_by, actual_price_per_kg, harvested_on');
       
   // Aggregation Logic for V2
   Map<String, Map<String, double>> cropDispositions = {};
@@ -63,6 +66,44 @@ final supplyChainProvider = FutureProvider.autoDispose<SupplyChainData>((ref) as
   // Channel Crop Mix (Channel -> Crop -> Tons)
   Map<String, Map<String, double>> channelCropRaw = {};
 
+  // Bagsakan aggregation: bagsakan_id -> crop_id -> tons
+  final Map<String, Map<String, double>> bagsakanSupply = {};
+  final Map<String, Map<String, double>> bagsakanDelivered = {};
+  final cropByDeclaration = <String, String>{};
+  for (var d in declarationsRes as List) {
+    final cid = d['crop_id'] as String? ?? 'unknown';
+    cropByDeclaration[d['id'].toString()] = cid;
+    final bid = d['bagsakan_id'] as String?;
+    if (bid == null || d['status'] != 'active') continue;
+    bagsakanSupply.putIfAbsent(bid, () => {});
+    bagsakanSupply[bid]![cid] = (bagsakanSupply[bid]![cid] ?? 0.0) + ((d['expected_yield_kg'] as num?) ?? 0) / 1000.0;
+  }
+  for (var r in reportsRes as List) {
+    final bid = r['bagsakan_id'] as String?;
+    if (bid == null) continue;
+    final cid = cropByDeclaration[r['declaration_id'].toString()] ?? 'unknown';
+    bagsakanDelivered.putIfAbsent(bid, () => {});
+    bagsakanDelivered[bid]![cid] = (bagsakanDelivered[bid]![cid] ?? 0.0) + ((r['actual_yield_kg'] as num?) ?? 0) / 1000.0;
+  }
+  final bagsakanRows = <Map<String, dynamic>>[];
+  for (var b in bagsakansRes as List) {
+    final bid = b['id'] as String;
+    final demand = Map<String, dynamic>.from((b['crop_demand_tons'] as Map?) ?? {});
+    final cropIds = <String>{...demand.keys, ...?bagsakanSupply[bid]?.keys, ...?bagsakanDelivered[bid]?.keys};
+    bagsakanRows.add({
+      'id': bid,
+      'name': b['name'],
+      'barangay': b['barangay'],
+      'capacity_tons': b['capacity_tons'],
+      'crops': cropIds.map((c) => {
+        'crop_id': c,
+        'demand': (demand[c] as num?)?.toDouble() ?? 0.0,
+        'supply': bagsakanSupply[bid]?[c] ?? 0.0,
+        'delivered': bagsakanDelivered[bid]?[c] ?? 0.0,
+      }).toList(),
+    });
+  }
+
   // Build a lookup for reports
   Map<String, dynamic> reportByDeclaration = {};
   for (var r in reportsRes as List) {
@@ -70,9 +111,6 @@ final supplyChainProvider = FutureProvider.autoDispose<SupplyChainData>((ref) as
     
     // Process V4 Data and Totals
     String channel = r['sold_to_channel'] as String? ?? 'association_surplus_buy_back';
-    if (channel == 'bagsakan') {
-      channel = 'association_surplus_buy_back';
-    }
     
     final actualTons = ((r['actual_yield_kg'] as num?) ?? 0) / 1000.0;
     
@@ -125,18 +163,14 @@ final supplyChainProvider = FutureProvider.autoDispose<SupplyChainData>((ref) as
         final actualTons = ((r['actual_yield_kg'] as num?) ?? 0) / 1000.0;
         final lossTons = ((r['loss_kg'] as num?) ?? 0) / 1000.0;
         
-        // Handle database value change for bagsakan
         String channel = r['sold_to_channel'] as String? ?? 'association_surplus_buy_back';
-        if (channel == 'bagsakan') {
-          channel = 'association_surplus_buy_back';
-        }
         
         // Aggregate Channel Crop Mix
         channelCropRaw.putIfAbsent(channel, () => {});
         channelCropRaw[channel]![cropId] = (channelCropRaw[channel]![cropId] ?? 0.0) + actualTons;
         
         final isLeaked = channel == 'trader' || channel == 'neighbouring_municipality';
-        final isMonitored = channel == 'association_surplus_buy_back' || channel == 'cooperative' || channel == 'direct_market';
+        final isMonitored = channel == 'bagsakan' || channel == 'association_surplus_buy_back' || channel == 'cooperative' || channel == 'direct_market';
         
         if (isLeaked) cropDispositions[cropId]!['leaked'] = cropDispositions[cropId]!['leaked']! + actualTons;
         else if (isMonitored) cropDispositions[cropId]!['monitored'] = cropDispositions[cropId]!['monitored']! + actualTons;
@@ -216,6 +250,7 @@ final supplyChainProvider = FutureProvider.autoDispose<SupplyChainData>((ref) as
     v4Data: v4Data,
     totalByChannel: totalByChannel,
     channelCropMix: channelCropMix,
+    bagsakans: bagsakanRows,
   );
 });
 
@@ -320,7 +355,7 @@ class _SupplyChainScreenState extends ConsumerState<SupplyChainScreen> with Sing
                                           children: [
                                             Text(coop['name'] ?? 'Unknown', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppColors.text)),
                                             const SizedBox(height: 4),
-                                            Text(coop['location'] ?? 'Location N/A', style: const TextStyle(color: AppColors.secondaryText, fontSize: 13)),
+                                            Text(coop['barangay'] ?? 'Barangay N/A', style: const TextStyle(color: AppColors.secondaryText, fontSize: 13)),
                                           ],
                                         ),
                                       ),
@@ -373,7 +408,7 @@ class _SupplyChainScreenState extends ConsumerState<SupplyChainScreen> with Sing
                                                   child: Text(mc['type'] ?? 'N/A', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
                                                 ),
                                                 const SizedBox(width: 8),
-                                                Text(mc['location'] ?? 'Location N/A', style: const TextStyle(color: AppColors.secondaryText, fontSize: 13)),
+                                                Text('${mc['capacity_tons'] ?? 0}t capacity • ${mc['contact'] ?? 'No contact'}', style: const TextStyle(color: AppColors.secondaryText, fontSize: 13)),
                                               ],
                                             )
                                           ],
@@ -384,6 +419,47 @@ class _SupplyChainScreenState extends ConsumerState<SupplyChainScreen> with Sing
                                 );
                               },
                             ),
+                          ),
+                          const SizedBox(height: 48),
+                          const Text('Bagsakan Demand vs Farmer Supply', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, letterSpacing: -0.5)),
+                          const SizedBox(height: 24),
+                          Container(
+                            width: double.infinity,
+                            decoration: BoxDecoration(
+                              color: AppColors.card,
+                              borderRadius: BorderRadius.circular(24),
+                              border: Border.all(color: AppColors.border),
+                            ),
+                            child: data.bagsakans.isEmpty
+                                ? const Padding(padding: EdgeInsets.all(24), child: Text('No bagsakans registered', style: TextStyle(color: AppColors.secondaryText)))
+                                : Column(
+                                    children: data.bagsakans.map((b) {
+                                      final crops = (b['crops'] as List).cast<Map<String, dynamic>>();
+                                      return ExpansionTile(
+                                        title: Text(b['name']?.toString() ?? 'Unknown', style: const TextStyle(fontWeight: FontWeight.bold)),
+                                        subtitle: Text('${b['barangay'] ?? 'Barangay N/A'} • ${b['capacity_tons'] ?? 0}t capacity', style: const TextStyle(color: AppColors.secondaryText, fontSize: 13)),
+                                        children: [
+                                          SingleChildScrollView(
+                                            scrollDirection: Axis.horizontal,
+                                            child: DataTable(
+                                              columns: const [
+                                                DataColumn(label: Text('Crop')),
+                                                DataColumn(label: Text('90-day Demand (t)'), numeric: true),
+                                                DataColumn(label: Text('Expected Supply (t)'), numeric: true),
+                                                DataColumn(label: Text('Delivered (t)'), numeric: true),
+                                              ],
+                                              rows: crops.map((c) => DataRow(cells: [
+                                                DataCell(Text(c['crop_id'].toString())),
+                                                DataCell(Text((c['demand'] as double).toStringAsFixed(1))),
+                                                DataCell(Text((c['supply'] as double).toStringAsFixed(1))),
+                                                DataCell(Text((c['delivered'] as double).toStringAsFixed(1))),
+                                              ])).toList(),
+                                            ),
+                                          ),
+                                        ],
+                                      );
+                                    }).toList(),
+                                  ),
                           ),
                           const SizedBox(height: 48),
                           const Text('Volume & Crop by Channel', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, letterSpacing: -0.5)),

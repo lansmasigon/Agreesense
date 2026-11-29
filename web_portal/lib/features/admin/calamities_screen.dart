@@ -321,8 +321,9 @@ class _CalamitiesScreenState extends ConsumerState<CalamitiesScreen> {
   
   Widget _buildStatusCell(String status, double width) {
     Color color = AppColors.warning;
-    if (status.toLowerCase() == 'approved' || status.toLowerCase() == 'validated') color = AppColors.primary;
-    if (status.toLowerCase() == 'rejected') color = AppColors.danger;
+    final s = status.toLowerCase();
+    if (s == 'verified' || s == 'endorsed') color = AppColors.primary;
+    if (s == 'declined') color = AppColors.danger;
 
     return Container(
       width: width,
@@ -453,7 +454,11 @@ class _CalamitiesScreenState extends ConsumerState<CalamitiesScreen> {
                           children: [
                             Expanded(
                               child: OutlinedButton(
-                                onPressed: () => Navigator.of(context).pop(),
+                                onPressed: () async {
+                                  await ref.read(supabaseClientProvider).from('calamity_reports').update({'status': 'declined'}).eq('id', report['id']);
+                                  ref.invalidate(incidentReportsProvider);
+                                  if (context.mounted) Navigator.of(context).pop();
+                                },
                                 style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 16), side: const BorderSide(color: AppColors.danger), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
                                 child: const Text('Reject', style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.bold)),
                               ),
@@ -461,7 +466,10 @@ class _CalamitiesScreenState extends ConsumerState<CalamitiesScreen> {
                             const SizedBox(width: 16),
                             Expanded(
                               child: ElevatedButton(
-                                onPressed: () {
+                                onPressed: () async {
+                                  await ref.read(supabaseClientProvider).from('calamity_reports').update({'status': 'verified'}).eq('id', report['id']);
+                                  ref.invalidate(incidentReportsProvider);
+                                  if (!context.mounted) return;
                                   ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Incident Validated and Subsidy Approved')));
                                   Navigator.of(context).pop();
                                 },

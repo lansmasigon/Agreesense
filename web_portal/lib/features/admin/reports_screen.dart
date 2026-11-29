@@ -39,17 +39,16 @@ class MonthlyDeclaration {
 final reportsProvider = FutureProvider.autoDispose<ReportsData>((ref) async {
   final supabase = ref.watch(supabaseClientProvider);
   
-  final res = await supabase.from('crop_declarations').select('area_ha, status, created_at, crop_id, profiles(barangay)');
+  final res = await supabase.from('crop_declarations').select('area_ha, status, created_at, crop_id, barangay, bagsakan_id');
   final calamityRes = await supabase.from('calamity_reports').select('affected_area_ha, type, barangay, profiles(barangay)');
   
   double total = 0;
   int noDeclaredAreaBarangays = 0;
   Map<String, double> distribution = {};
   Map<String, int> declarationStatus = {
-    'pending': 0,
-    'accepted': 0,
-    'approved_by_baw': 0,
-    'rejected': 0,
+    'active': 0,
+    'harvested': 0,
+    'cancelled': 0,
   };
   Map<int, int> monthlyMap = {};
   Map<String, double> topBarangaysMap = {};
@@ -57,11 +56,11 @@ final reportsProvider = FutureProvider.autoDispose<ReportsData>((ref) async {
   
   for (var row in res as List) {
     final area = (row['area_ha'] as num).toDouble();
-    final status = row['status'] as String? ?? 'pending';
+    final status = row['status'] as String? ?? 'active';
     final createdAt = row['created_at'] != null ? DateTime.parse(row['created_at']) : DateTime.now();
     
     // Status count
-    final statusKey = declarationStatus.containsKey(status) ? status : 'pending';
+    final statusKey = declarationStatus.containsKey(status) ? status : 'active';
     declarationStatus[statusKey] = (declarationStatus[statusKey] ?? 0) + 1;
 
     // Monthly count
@@ -70,7 +69,7 @@ final reportsProvider = FutureProvider.autoDispose<ReportsData>((ref) async {
 
     if (status == 'active' || status == 'harvested') {
       // Top barangays by area
-      final brgy = row['profiles']?['barangay'] as String? ?? 'Unknown';
+      final brgy = (row['barangay'] as String?) ?? 'Unknown';
       if (brgy.isNotEmpty && brgy != 'Unknown') {
         topBarangaysMap[brgy] = (topBarangaysMap[brgy] ?? 0) + area;
         allBarangaysWithDeclarations.add(brgy);

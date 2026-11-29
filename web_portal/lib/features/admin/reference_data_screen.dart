@@ -11,11 +11,13 @@ class ReferenceData {
   final List<Map<String, dynamic>> crops;
   final List<Map<String, dynamic>> marketPrices;
   final List<Map<String, dynamic>> demandBaselines;
+  final List<Map<String, dynamic>> bagsakans;
 
   ReferenceData({
     required this.crops,
     required this.marketPrices,
     required this.demandBaselines,
+    required this.bagsakans,
   });
 }
 
@@ -24,11 +26,13 @@ final referenceDataProvider = FutureProvider.autoDispose<ReferenceData>((ref) as
   final cropsRes = await supabase.from('crops').select();
   final pricesRes = await supabase.from('market_prices').select();
   final demandRes = await supabase.from('demand_baselines').select();
+  final bagsakansRes = await supabase.from('bagsakans').select().order('name');
 
   return ReferenceData(
     crops: List<Map<String, dynamic>>.from(cropsRes as List),
     marketPrices: List<Map<String, dynamic>>.from(pricesRes as List),
     demandBaselines: List<Map<String, dynamic>>.from(demandRes as List),
+    bagsakans: List<Map<String, dynamic>>.from(bagsakansRes as List),
   );
 });
 
@@ -72,6 +76,9 @@ class _ReferenceDataScreenState extends ConsumerState<ReferenceDataScreen> {
             currentData = data.marketPrices;
             currentColumns = ['crop_id', 'market', 'price_per_kg', 'recorded_on'];
             idField = 'crop_id'; // compound key simplified for UI mock
+          } else if (_selectedTab == 3) {
+            currentData = data.bagsakans;
+            currentColumns = ['name', 'barangay', 'capacity_tons', 'contact_person', 'contact_number', 'notes'];
           } else {
             currentData = data.demandBaselines;
             currentColumns = ['crop_id', 'annual_demand_tons'];
@@ -101,6 +108,8 @@ class _ReferenceDataScreenState extends ConsumerState<ReferenceDataScreen> {
                     _buildAnimatedTab('Market Prices', 1),
                     const SizedBox(width: 8),
                     _buildAnimatedTab('Demand Baselines', 2),
+                    const SizedBox(width: 8),
+                    _buildAnimatedTab('Bagsakans', 3),
                     const Spacer(),
                     // Actions
                     if (_selectedIds.isNotEmpty) ...[

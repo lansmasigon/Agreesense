@@ -7,7 +7,11 @@ final logbookFarmersProvider = FutureProvider.autoDispose<List<Map<String, dynam
   final supabase = ref.watch(supabaseClientProvider);
   final res = await supabase
       .from('profiles')
-      .select('id, first_name, last_name, barangay, contact_number, farms(total_area_ha, name), crop_declarations(crop_id, barangay, area_ha, created_at, status, expected_yield_kg, projected_price_per_kg), calamity_reports(type, affected_area_ha, estimated_loss_value, occurred_on)')
+      .select('id, first_name, last_name, barangay, contact_number, rsbsa_number, verification, default_bagsakan_id, '
+          'farms(total_area_ha, name, soil_type), '
+          'crop_declarations(id, crop_id, variety, barangay, area_ha, planting_date, expected_harvest_date, created_at, status, expected_yield_kg, projected_price_per_kg, bagsakan_id, recorded_by), '
+          'production_reports(declaration_id, actual_yield_kg, actual_price_per_kg, harvested_on, sold_to_channel, buyer_name, bagsakan_id, recorded_by), '
+          'calamity_reports(type, affected_area_ha, estimated_loss_value, occurred_on, status)')
       .eq('role', 'farmer');
 
   return List<Map<String, dynamic>>.from(res as List);
@@ -51,9 +55,9 @@ class _LogbookScreenState extends ConsumerState<LogbookScreen> {
   }
 
   Color _getStatusColor(String? status) {
-    if (status == 'approved') return AppColors.primary;
-    if (status == 'rejected') return AppColors.danger;
-    if (status == 'baw_approved') return AppColors.information;
+    if (status == 'active') return AppColors.primary;
+    if (status == 'cancelled') return AppColors.danger;
+    if (status == 'harvested') return AppColors.information;
     return AppColors.warning;
   }
 
