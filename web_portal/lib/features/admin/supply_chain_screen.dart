@@ -15,6 +15,8 @@ class SupplyChainData {
   final Map<String, double> totalByChannel; // Total volume by channel
   final List<Map<String, dynamic>> channelCropMix; // Stacked Bar Chart data
   final List<Map<String, dynamic>> bagsakans; // Bagsakan demand vs supply
+  final Map<String, double> realizedPricesByChannel; // Avg price/kg per channel
+  final List<Map<String, dynamic>> coopCommitments; // demand_signals vs actual
 
   SupplyChainData({
     required this.marketChannels,
@@ -26,6 +28,8 @@ class SupplyChainData {
     required this.totalByChannel,
     required this.channelCropMix,
     required this.bagsakans,
+    required this.realizedPricesByChannel,
+    required this.coopCommitments,
   });
 }
 
@@ -35,6 +39,7 @@ final supplyChainProvider = FutureProvider.autoDispose<SupplyChainData>((ref) as
   final mcRes = await supabase.from('market_channels').select();
   final coopRes = await supabase.from('cooperatives').select();
   final bagsakansRes = await supabase.from('bagsakans').select().order('name');
+  final demandSignalsRes = await supabase.from('demand_signals').select();
   
   final activitiesRes = await supabase.from('crop_declarations')
       .select('status, created_at, crop_id, profiles(first_name, last_name, id)')
@@ -62,6 +67,7 @@ final supplyChainProvider = FutureProvider.autoDispose<SupplyChainData>((ref) as
   
   // Total by Channel
   Map<String, double> totalByChannel = {};
+  Map<String, List<double>> pricesByChannelRaw = {};
 
   // Channel Crop Mix (Channel -> Crop -> Tons)
   Map<String, Map<String, double>> channelCropRaw = {};
@@ -115,6 +121,10 @@ final supplyChainProvider = FutureProvider.autoDispose<SupplyChainData>((ref) as
     final actualTons = ((r['actual_yield_kg'] as num?) ?? 0) / 1000.0;
     
     totalByChannel[channel] = (totalByChannel[channel] ?? 0.0) + actualTons;
+    final pricePerKg = (r['actual_price_per_kg'] as num?)?.toDouble();
+    if (pricePerKg != null && pricePerKg > 0) {
+      pricesByChannelRaw.putIfAbsent(channel, () => []).add(pricePerKg);
+    }
     
     if (r['harvested_on'] != null) {
       final date = DateTime.tryParse(r['harvested_on'].toString());
@@ -241,6 +251,23 @@ final supplyChainProvider = FutureProvider.autoDispose<SupplyChainData>((ref) as
   });
   channelCropMix.sort((a, b) => (b['total_volume'] as double).compareTo(a['total_volume'] as double));
 
+  final Map<String, double> realizedPricesByChannel = {
+    for (final entry in pricesByChannelRaw.entries)
+      entry.key: entry.value.reduce((a, b) => a + b) / entry.value.length,
+  };
+
+  final double coopActualTons = totalByChannel['cooperative'] ?? 0.0;
+  final List<Map<String, dynamic>> coopCommitments = (demandSignalsRes as List).map((ds) {
+    final committed = (ds['committed_tons'] as num?)?.toDouble() ??
+        (ds['demand_tons'] as num?)?.toDouble() ??
+        0.0;
+    return {
+      'crop_id': ds['crop_id']?.toString() ?? 'unknown',
+      'committed_tons': committed,
+      'actual_tons': coopActualTons,
+    };
+  }).toList();
+
   return SupplyChainData(
     marketChannels: List<Map<String, dynamic>>.from(mcRes as List),
     cooperatives: List<Map<String, dynamic>>.from(coopRes as List),
@@ -251,6 +278,8 @@ final supplyChainProvider = FutureProvider.autoDispose<SupplyChainData>((ref) as
     totalByChannel: totalByChannel,
     channelCropMix: channelCropMix,
     bagsakans: bagsakanRows,
+    realizedPricesByChannel: realizedPricesByChannel,
+    coopCommitments: coopCommitments,
   );
 });
 
@@ -263,6 +292,9 @@ class SupplyChainScreen extends ConsumerStatefulWidget {
 
 class _SupplyChainScreenState extends ConsumerState<SupplyChainScreen> with SingleTickerProviderStateMixin {
   Map<String, dynamic>? _selectedCoop;
+  String? _selectedCropFilter;
+  String? _selectedBarangayFilter;
+  String _selectedPeriodFilter = 'All';
   Map<String, dynamic>? _selectedMarket;
   late AnimationController _gaugeController;
 
@@ -624,6 +656,67 @@ class _SupplyChainScreenState extends ConsumerState<SupplyChainScreen> with Sing
                 // V2: DISPOSITION FUNNEL
                 const Text('Crop Disposition (V2)', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, letterSpacing: -0.5)),
                 const Text('Reported usage as % of declared volume. Sorted by highest leakage + unreported.', style: TextStyle(color: AppColors.secondaryText, fontSize: 14)),
+                const SizedBox(height: 12),
+                // Data Limitations Banner
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: AppColors.warning.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.warning.withValues(alpha: 0.3)),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.info_outline, color: AppColors.warning, size: 20),
+                      SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          'Data note: Each production report records only one primary sales channel, so channel totals are approximate and may not reflect split sales. "Bagsakan" is the default channel and may include unspecified destinations.',
+                          style: TextStyle(fontSize: 12, color: AppColors.text),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                // Filters: Crop, Barangay, Harvest Period
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 8,
+                  children: [
+                    DropdownButton<String?>(
+                      value: _selectedCropFilter,
+                      hint: const Text('All Crops'),
+                      items: [
+                        const DropdownMenuItem<String?>(value: null, child: Text('All Crops')),
+                        ...data.v2Data.map((c) => DropdownMenuItem<String?>(
+                              value: c['crop_id'].toString(),
+                              child: Text(c['crop_id'].toString()),
+                            )),
+                      ],
+                      onChanged: (v) => setState(() => _selectedCropFilter = v),
+                    ),
+                    DropdownButton<String?>(
+                      value: _selectedBarangayFilter,
+                      hint: const Text('All Barangays'),
+                      items: [
+                        const DropdownMenuItem<String?>(value: null, child: Text('All Barangays')),
+                        ...data.v3Data
+                            .map((e) => e['barangay'].toString())
+                            .toSet()
+                            .map((b) => DropdownMenuItem<String?>(value: b, child: Text(b))),
+                      ],
+                      onChanged: (v) => setState(() => _selectedBarangayFilter = v),
+                    ),
+                    DropdownButton<String>(
+                      value: _selectedPeriodFilter,
+                      items: ['All', ...data.v4Data.map((m) => m['month'].toString())]
+                          .map((p) => DropdownMenuItem<String>(value: p, child: Text(p == 'All' ? 'All Periods' : p)))
+                          .toList(),
+                      onChanged: (v) => setState(() => _selectedPeriodFilter = v ?? 'All'),
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 24),
                 Container(
                   padding: const EdgeInsets.all(24),
@@ -637,7 +730,9 @@ class _SupplyChainScreenState extends ConsumerState<SupplyChainScreen> with Sing
                     : Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          ...data.v2Data.map((crop) => Padding(
+                          ...data.v2Data
+                              .where((c) => _selectedCropFilter == null || c['crop_id'] == _selectedCropFilter)
+                              .map((crop) => Padding(
                             padding: const EdgeInsets.only(bottom: 24.0),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -674,6 +769,149 @@ class _SupplyChainScreenState extends ConsumerState<SupplyChainScreen> with Sing
                           )).toList(),
                         ],
                       ),
+                ),
+
+                const SizedBox(height: 48),
+                // V3: CROP-BY-BARANGAY LEAKAGE HEATMAP
+                const Text('Leakage by Barangay & Crop (V3)', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, letterSpacing: -0.5)),
+                const Text('Share of reported harvest sold outside monitored channels.', style: TextStyle(color: AppColors.secondaryText, fontSize: 14)),
+                const SizedBox(height: 16),
+                Container(
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    color: AppColors.card,
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: DataTable(
+                      columns: const [
+                        DataColumn(label: Text('Barangay')),
+                        DataColumn(label: Text('Crop')),
+                        DataColumn(label: Text('Leakage Rate'), numeric: true),
+                        DataColumn(label: Text('Reports'), numeric: true),
+                        DataColumn(label: Text('Unreported'), numeric: true),
+                      ],
+                      rows: data.v3Data
+                          .where((r) =>
+                              (_selectedCropFilter == null || r['crop_id'] == _selectedCropFilter) &&
+                              (_selectedBarangayFilter == null || r['barangay'] == _selectedBarangayFilter))
+                          .map((r) {
+                        final rate = (r['leakage_rate'] as double?) ?? 0.0;
+                        return DataRow(cells: [
+                          DataCell(Text(r['barangay'].toString())),
+                          DataCell(Text(r['crop_id'].toString())),
+                          DataCell(Text('${rate.toStringAsFixed(1)}%',
+                              style: TextStyle(
+                                color: rate > 30 ? AppColors.danger : AppColors.text,
+                                fontWeight: FontWeight.bold,
+                              ))),
+                          DataCell(Text(r['reports_n'].toString())),
+                          DataCell(Text(r['unreported_n'].toString())),
+                        ]);
+                      }).toList(),
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 48),
+                // V4: MONTHLY CHANNEL TRENDS
+                const Text('Monthly Channel Trends (V4 - Approximate)', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, letterSpacing: -0.5)),
+                const SizedBox(height: 16),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(24),
+                  decoration: BoxDecoration(
+                    color: AppColors.card,
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: data.v4Data.isEmpty
+                      ? const Text('No monthly trend data.', style: TextStyle(color: AppColors.secondaryText))
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: data.v4Data
+                              .where((m) => _selectedPeriodFilter == 'All' || m['month'] == _selectedPeriodFilter)
+                              .map((m) {
+                            final channels = Map<String, double>.from(m['channels'] as Map);
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: Text(
+                                '${m['month']}: ${channels.entries.map((e) => '${e.key} (${e.value.toStringAsFixed(1)}t)').join(' • ')}',
+                                style: const TextStyle(fontSize: 13),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                ),
+
+                const SizedBox(height: 48),
+                // COOPERATIVE COMMITMENTS VS ACTUAL & REALIZED PRICES
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('Coop Commitments vs. Actual', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                          const SizedBox(height: 12),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(20),
+                            decoration: BoxDecoration(
+                              color: AppColors.card,
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(color: AppColors.border),
+                            ),
+                            child: data.coopCommitments.isEmpty
+                                ? const Text('No cooperative commitments recorded.', style: TextStyle(color: AppColors.secondaryText))
+                                : Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: data.coopCommitments
+                                        .map((c) => Padding(
+                                              padding: const EdgeInsets.only(bottom: 8),
+                                              child: Text(
+                                                  '${c['crop_id']}: Committed ${(c['committed_tons'] as double).toStringAsFixed(1)}t • Actual ${(c['actual_tons'] as double).toStringAsFixed(1)}t'),
+                                            ))
+                                        .toList(),
+                                  ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 24),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('Realized Prices by Channel', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                          const SizedBox(height: 12),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(20),
+                            decoration: BoxDecoration(
+                              color: AppColors.card,
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(color: AppColors.border),
+                            ),
+                            child: data.realizedPricesByChannel.isEmpty
+                                ? const Text('No realized price data.', style: TextStyle(color: AppColors.secondaryText))
+                                : Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: data.realizedPricesByChannel.entries
+                                        .map((e) => Padding(
+                                              padding: const EdgeInsets.only(bottom: 8),
+                                              child: Text('${e.key}: ₱${e.value.toStringAsFixed(2)}/kg'),
+                                            ))
+                                        .toList(),
+                                  ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),

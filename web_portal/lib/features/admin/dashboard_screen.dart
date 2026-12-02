@@ -29,6 +29,7 @@ class DashboardStats {
   final List<Map<String, dynamic>> harvestSimulations;
   final List<Map<String, dynamic>> historicalPrices;
   final List<Map<String, dynamic>> pendingDeclarationsList;
+  final List<Map<String, dynamic>> cropProductionList;
   final List<String> farmersList;
   final Map<String, double> totalAreaByBarangay;
 
@@ -53,6 +54,7 @@ class DashboardStats {
     required this.harvestSimulations,
     required this.historicalPrices,
     required this.pendingDeclarationsList,
+    required this.cropProductionList,
     required this.farmersList,
     required this.totalAreaByBarangay,
   });
@@ -70,6 +72,9 @@ class BarangayStats {
   final String saturationLevel;
   final Color saturationColor;
   final String description;
+
+  int get farmerCount => farmers;
+  double get totalAreaHa => totalArea;
 
   BarangayStats({
     required this.name,
@@ -442,6 +447,7 @@ final dashboardStatsProvider = FutureProvider.autoDispose<DashboardStats>((ref) 
     harvestSimulations: harvestSimulations,
     historicalPrices: historicalPrices,
     pendingDeclarationsList: pendingList.take(6).toList(),
+    cropProductionList: pendingList,
     farmersList: farmersList,
     totalAreaByBarangay: brgyAreaMap,
   );
@@ -1028,8 +1034,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Baranggay Information
-                  Expanded(
+                  // Baranggay Information (removed from the dashboard)
+                  if (false)
+                    Expanded(
                     flex: 5,
                     child: Container(
                       padding: const EdgeInsets.all(32),
@@ -1800,6 +1807,34 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       ),
                     ],
                   ),
+                  const SizedBox(height: 24),
+                  Builder(
+                    builder: (context) {
+                      final matchingPlantings = stats.cropProductionList
+                          .where((p) => p['crop'] == _selectedOversupplyCrop)
+                          .toList();
+                      final barangaysPlanted = matchingPlantings
+                          .map((p) => p['barangay'].toString())
+                          .toSet()
+                          .toList()
+                        ..sort();
+                      final farmersPlanted = matchingPlantings
+                          .map((p) => p['farmer'].toString())
+                          .where((f) => f.isNotEmpty)
+                          .toSet()
+                          .toList()
+                        ..sort();
+
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _buildLimitedListMetric(context, 'Barangays planted', barangaysPlanted),
+                          const SizedBox(height: 8),
+                          _buildLimitedListMetric(context, 'Farmers planted', farmersPlanted),
+                        ],
+                      );
+                    },
+                  ),
                   const SizedBox(height: 16),
                   Container(
                     width: double.infinity,
@@ -1816,6 +1851,56 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             ),
         ],
       ),
+    );
+  }
+
+  Widget _buildLimitedListMetric(BuildContext context, String label, List<String> items) {
+    if (items.isEmpty) {
+      return _buildMiniMetric(label, 'None');
+    }
+
+    final previewItems = items.take(5).toList();
+    final remainingCount = items.length - previewItems.length;
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Expanded(
+          child: Text(label, style: const TextStyle(color: AppColors.secondaryText, fontSize: 12)),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          flex: 2,
+          child: Wrap(
+            alignment: WrapAlignment.end,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 4,
+            runSpacing: 4,
+            children: [
+              Text(previewItems.join(', '), textAlign: TextAlign.right, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.text)),
+              if (remainingCount > 0)
+                MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: Tooltip(
+                    message: 'View all $label',
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(6),
+                      onTap: () => _showDetailsDialog(context, 'All $label', items),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                        child: Text(
+                          '+$remainingCount more',
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.primary),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 

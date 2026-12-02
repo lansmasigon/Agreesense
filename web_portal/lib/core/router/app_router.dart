@@ -8,6 +8,7 @@ import '../../features/admin/supply_chain_screen.dart';
 import '../../features/admin/calamities_screen.dart';
 import '../../features/admin/reference_data_screen.dart';
 import '../../features/admin/reports_screen.dart';
+import '../../features/cooperative/cooperative_supply_screen.dart';
 import '../../features/auth/login_screen.dart';
 import '../../providers/auth_provider.dart';
 
@@ -55,6 +56,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/reports',
             builder: (context, state) => const ReportsScreen(),
+          ),
+          GoRoute(
+            path: '/cooperative',
+            builder: (context, state) => const CooperativeSupplyScreen(),
           ),
         ],
       ),

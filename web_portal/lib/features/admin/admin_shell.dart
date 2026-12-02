@@ -69,6 +69,7 @@ class AdminShell extends ConsumerWidget {
     if (location.startsWith('/supply-chain')) return 4;
     if (location.startsWith('/reference-data')) return 5;
     if (location.startsWith('/reports')) return 6;
+    if (location.startsWith('/cooperative')) return 7;
     return 0;
   }
 
@@ -91,6 +92,9 @@ class AdminShell extends ConsumerWidget {
         break;
       case 6:
         context.go('/reports');
+        break;
+      case 7:
+        context.go('/cooperative');
         break;
     }
   }
@@ -210,6 +214,7 @@ class AdminShell extends ConsumerWidget {
                               buildNavSection('Workspace'),
                               buildNavItem(3, 'Calamities', Icons.warning_amber_rounded, disabled: userRole != 'mao'),
                               buildNavItem(4, 'Supply Chain', Icons.local_shipping_outlined, disabled: userRole != 'mao'),
+                              buildNavItem(7, 'Cooperative', Icons.agriculture_rounded, disabled: userRole != 'mao' && userRole != 'cooperative'),
                               
                               buildNavSection('Data'),
                               buildNavItem(5, 'Reference Data', Icons.table_chart_outlined, disabled: userRole != 'mao'),
