@@ -231,9 +231,9 @@ class _LogbookScreenState extends ConsumerState<LogbookScreen> {
                           title: 'VALIDATION INFORMATION',
                           children: [
                             _buildDetailRow('Validation Status', selectedFarmer['verification']?.toString() ?? 'N/A', Icons.verified_outlined),
-                            _buildDetailRow('Validated By', 'N/A (field not available)', Icons.badge_outlined),
-                            _buildDetailRow('Date Validated', 'N/A (field not available)', Icons.calendar_month_outlined),
-                            _buildDetailRow('Remarks', 'N/A (field not available)', Icons.sticky_note_2_outlined),
+                            _buildDetailRow('Validated By', 'N/A ', Icons.badge_outlined),
+                            _buildDetailRow('Date Validated', 'N/A ', Icons.calendar_month_outlined),
+                            _buildDetailRow('Remarks', 'N/A ', Icons.sticky_note_2_outlined),
                           ],
                         ),
                       ],
