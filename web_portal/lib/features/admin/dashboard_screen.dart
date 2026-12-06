@@ -109,7 +109,7 @@ final dashboardStatsProvider = FutureProvider.autoDispose<DashboardStats>((ref) 
   // 1. Available Harvest (Active Declarations)
   final harvestRes = await supabase
       .from('crop_declarations')
-      .select('id, crop_id, area_ha, barangay, expected_harvest_date, expected_yield_kg, farmer_id, profiles(first_name, last_name, id)')
+      .select('id, crop_id, area_ha, barangay, planting_date, expected_harvest_date, expected_yield_kg, farmer_id, profiles(first_name, last_name, id)')
       .eq('status', 'active')
       .order('expected_harvest_date', ascending: true);
       
@@ -141,6 +141,8 @@ final dashboardStatsProvider = FutureProvider.autoDispose<DashboardStats>((ref) 
     return {
       'farmer': e['profiles'] != null ? "${e['profiles']['first_name'] ?? ''} ${e['profiles']['last_name'] ?? ''}".trim() : 'Unknown',
       'crop': formatCropId(cropId),
+      'planting_date': e['planting_date'] ?? '',
+      'expected_harvest_date': e['expected_harvest_date'] ?? '',
       'area': e['area_ha'] ?? 0.0,
       'barangay': e['barangay'] ?? 'Unknown',
       'id': e['id']
@@ -828,6 +830,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
               // SIMULATED OVERSUPPLY SCENARIO
               _buildOversupplyScenarioCard(context, stats),
+              const SizedBox(height: 32),
+
+              // CROPS TABLE PREVIEW
+              _buildPlantingTableCard(context, stats),
               const SizedBox(height: 32),
 
               // HEATMAP SECTION
@@ -1851,6 +1857,244 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             ),
         ],
       ),
+    );
+  }
+
+  String _formatDate(dynamic rawDate) {
+    final parsed = DateTime.tryParse((rawDate ?? '').toString());
+    if (parsed == null) return 'N/A';
+    const months = [
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December',
+    ];
+    final month = months[parsed.month - 1];
+    return '$month ${parsed.day}, ${parsed.year}';
+  }
+
+  Widget _buildPlantingTableCard(BuildContext context, DashboardStats stats) {
+    final allRows = List<Map<String, dynamic>>.from(stats.cropProductionList)
+      ..sort((a, b) {
+        final dateA = DateTime.tryParse((a['planting_date'] ?? a['expected_harvest_date'] ?? '').toString()) ?? DateTime(1900);
+        final dateB = DateTime.tryParse((b['planting_date'] ?? b['expected_harvest_date'] ?? '').toString()) ?? DateTime(1900);
+        return dateB.compareTo(dateA);
+      });
+    final previewRows = allRows.take(5).toList();
+
+    Widget buildHeaderCell(String text, {int flex = 1}) {
+      return Expanded(
+        flex: flex,
+        child: Text(
+          text,
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.bold,
+            color: AppColors.secondaryText,
+            letterSpacing: 0.4,
+          ),
+          overflow: TextOverflow.ellipsis,
+        ),
+      );
+    }
+
+    Widget buildDataCell(String text, {int flex = 1}) {
+      return Expanded(
+        flex: flex,
+        child: Text(
+          text,
+          style: const TextStyle(fontSize: 13, color: AppColors.text, fontWeight: FontWeight.w600),
+          overflow: TextOverflow.ellipsis,
+        ),
+      );
+    }
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(28),
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Crop Planting Schedule',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, letterSpacing: -0.5),
+                ),
+              ),
+              TextButton(
+                onPressed: allRows.isEmpty ? null : () => _showAllPlantingsDialog(context, allRows),
+                child: const Text('See All'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'Showing 5 records with crop, farmer, planting date, and expected harvest date.',
+            style: TextStyle(fontSize: 13, color: AppColors.secondaryText),
+          ),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: AppColors.background,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Row(
+              children: [
+                buildHeaderCell('Crops', flex: 2),
+                const SizedBox(width: 12),
+                buildHeaderCell('Farmer Name', flex: 3),
+                const SizedBox(width: 12),
+                buildHeaderCell('Planting Date', flex: 2),
+                const SizedBox(width: 12),
+                buildHeaderCell('Expected Harvest', flex: 2),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          if (previewRows.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 20),
+              child: Text('No planting records available.', style: TextStyle(color: AppColors.secondaryText)),
+            )
+          else
+            ...previewRows.map((row) {
+              final crop = row['crop']?.toString() ?? 'Unknown';
+              final farmer = row['farmer']?.toString().trim().isNotEmpty == true ? row['farmer'].toString() : 'Unknown';
+              final plantingDate = _formatDate(row['planting_date']);
+              final expectedHarvest = _formatDate(row['expected_harvest_date']);
+
+              return Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(
+                  color: AppColors.card,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: Row(
+                  children: [
+                    buildDataCell(crop, flex: 2),
+                    const SizedBox(width: 12),
+                    buildDataCell(farmer, flex: 3),
+                    const SizedBox(width: 12),
+                    buildDataCell(plantingDate, flex: 2),
+                    const SizedBox(width: 12),
+                    buildDataCell(expectedHarvest, flex: 2),
+                  ],
+                ),
+              );
+            }),
+        ],
+      ),
+    );
+  }
+
+  void _showAllPlantingsDialog(BuildContext context, List<Map<String, dynamic>> rows) {
+    showDialog(
+      context: context,
+      builder: (context) {
+        return Dialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          backgroundColor: AppColors.card,
+          child: Container(
+            width: 940,
+            constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.82),
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'All Crop Planting Records',
+                      style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, letterSpacing: -0.4),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                const Divider(color: AppColors.border),
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: AppColors.background,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: const Row(
+                    children: [
+                      Expanded(flex: 2, child: Text('Crops', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.secondaryText))),
+                      SizedBox(width: 10),
+                      Expanded(flex: 3, child: Text('Farmer Name', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.secondaryText))),
+                      SizedBox(width: 10),
+                      Expanded(flex: 2, child: Text('Planting Date', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.secondaryText))),
+                      SizedBox(width: 10),
+                      Expanded(flex: 2, child: Text('Expected Harvest', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.secondaryText))),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Expanded(
+                  child: rows.isEmpty
+                      ? const Center(child: Text('No planting records available.', style: TextStyle(color: AppColors.secondaryText)))
+                      : ListView.separated(
+                          itemCount: rows.length,
+                          separatorBuilder: (_, __) => const SizedBox(height: 8),
+                          itemBuilder: (context, index) {
+                            final row = rows[index];
+                            final crop = row['crop']?.toString() ?? 'Unknown';
+                            final farmer = row['farmer']?.toString().trim().isNotEmpty == true ? row['farmer'].toString() : 'Unknown';
+                            final plantingDate = _formatDate(row['planting_date']);
+                            final expectedHarvest = _formatDate(row['expected_harvest_date']);
+
+                            return Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: AppColors.border),
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(flex: 2, child: Text(crop, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600), overflow: TextOverflow.ellipsis)),
+                                  const SizedBox(width: 10),
+                                  Expanded(flex: 3, child: Text(farmer, style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis)),
+                                  const SizedBox(width: 10),
+                                  Expanded(flex: 2, child: Text(plantingDate, style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis)),
+                                  const SizedBox(width: 10),
+                                  Expanded(flex: 2, child: Text(expectedHarvest, style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis)),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 

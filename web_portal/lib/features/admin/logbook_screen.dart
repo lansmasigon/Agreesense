@@ -58,9 +58,22 @@ class _LogbookScreenState extends ConsumerState<LogbookScreen> {
     if (rawDate == null) return 'N/A';
     final date = DateTime.tryParse(rawDate.toString());
     if (date == null) return 'N/A';
-    final month = date.month.toString().padLeft(2, '0');
-    final day = date.day.toString().padLeft(2, '0');
-    return '${date.year}-$month-$day';
+    const months = [
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December',
+    ];
+    final month = months[date.month - 1];
+    return '$month ${date.day}, ${date.year}';
   }
 
   Widget _buildSectionCard({required String title, required List<Widget> children}) {
