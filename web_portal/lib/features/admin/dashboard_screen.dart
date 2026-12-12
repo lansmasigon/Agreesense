@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fl_chart/fl_chart.dart';
@@ -473,6 +474,15 @@ class DashboardScreen extends ConsumerStatefulWidget {
 }
 
 class _DashboardScreenState extends ConsumerState<DashboardScreen> {
+  String? _selectedPlantingCrop;
+  String _plantingSearchQuery = '';
+  Timer? _plantingSearchDebounce;
+
+  @override
+  void dispose() {
+    _plantingSearchDebounce?.cancel();
+    super.dispose();
+  }
   BarangayStats? _selectedBarangay;
   String? _selectedFarmerId;
   String? _selectedOversupplyCrop;
@@ -1882,12 +1892,30 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   }
 
   Widget _buildPlantingTableCard(BuildContext context, DashboardStats stats) {
-    final allRows = List<Map<String, dynamic>>.from(stats.cropProductionList)
+    final sortedRows = List<Map<String, dynamic>>.from(stats.cropProductionList)
       ..sort((a, b) {
         final dateA = DateTime.tryParse((a['planting_date'] ?? a['expected_harvest_date'] ?? '').toString()) ?? DateTime(1900);
         final dateB = DateTime.tryParse((b['planting_date'] ?? b['expected_harvest_date'] ?? '').toString()) ?? DateTime(1900);
         return dateB.compareTo(dateA);
       });
+    final cropOptions = sortedRows
+        .map((r) => (r['crop'] ?? '').toString())
+        .where((c) => c.isNotEmpty)
+        .toSet()
+        .toList()
+      ..sort();
+    final allRows = sortedRows.where((r) {
+      final crop = (r['crop'] ?? '').toString();
+      final matchesCrop = _selectedPlantingCrop == null || crop == _selectedPlantingCrop;
+      final q = _plantingSearchQuery.trim().toLowerCase();
+      final matchesSearch = q.isEmpty ||
+          crop.toLowerCase().contains(q) ||
+          (r['farmer'] ?? '').toString().toLowerCase().contains(q) ||
+          (r['barangay'] ?? '').toString().toLowerCase().contains(q) ||
+          (r['planting_date'] ?? '').toString().toLowerCase().contains(q) ||
+          (r['expected_harvest_date'] ?? '').toString().toLowerCase().contains(q);
+      return matchesCrop && matchesSearch;
+    }).toList();
     final previewRows = allRows.take(5).toList();
 
     Widget buildHeaderCell(String text, {int flex = 1}) {
@@ -1946,6 +1974,42 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           const Text(
             'Showing 5 records with crop, farmer, planting date, and expected harvest date.',
             style: TextStyle(fontSize: 13, color: AppColors.secondaryText),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              DropdownButton<String?>(
+                value: cropOptions.contains(_selectedPlantingCrop) ? _selectedPlantingCrop : null,
+                hint: const Text('All Crops'),
+                items: [
+                  const DropdownMenuItem<String?>(value: null, child: Text('All Crops')),
+                  ...cropOptions.map((c) => DropdownMenuItem<String?>(value: c, child: Text(c))),
+                ],
+                onChanged: (val) => setState(() => _selectedPlantingCrop = val),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: TextField(
+                  decoration: const InputDecoration(
+                    hintText: 'Search crop, farmer, or barangay.',
+                    prefixIcon: Icon(Icons.search, size: 18),
+                    isDense: true,
+                    border: OutlineInputBorder(),
+                  ),
+                  onChanged: (val) {
+                    _plantingSearchDebounce?.cancel();
+                    _plantingSearchDebounce = Timer(
+                      const Duration(seconds: 2),
+                      () {
+                        if (mounted) {
+                          setState(() => _plantingSearchQuery = val);
+                        }
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 16),
           Container(

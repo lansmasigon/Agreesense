@@ -283,8 +283,7 @@ class AdminShell extends ConsumerWidget {
                       child: Row(
                         children: [
                           const Spacer(),
-                          // Simplified search placeholder
-                          const _GlobalSearchBar(),
+                          const SizedBox.shrink(),
                           const SizedBox(width: 16),
                         ],
                       ),
